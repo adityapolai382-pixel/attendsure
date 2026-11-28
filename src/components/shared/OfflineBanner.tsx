@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { WifiOff, CheckCircle2 } from 'lucide-react';
+import { WifiOff } from 'lucide-react';
 import { useUpasthitiStore } from '@/lib/store';
 import { translations } from '@/lib/i18n';
 

@@ -2,13 +2,11 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { ShieldCheck, Moon, Sun, Menu, X, ArrowRight, Languages } from 'lucide-react';
+import { ShieldCheck, Moon, Sun, Menu, X, ArrowRight } from 'lucide-react';
 import { useUpasthitiStore, Locale } from '@/lib/store';
 import { translations } from '@/lib/i18n';
 
 export function Header() {
-  const pathname = usePathname();
   const { locale, setLocale, theme, toggleTheme } = useUpasthitiStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const t = translations[locale];

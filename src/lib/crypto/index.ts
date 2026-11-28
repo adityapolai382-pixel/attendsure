@@ -43,7 +43,7 @@ export async function generateRotatingToken(sessionKeyHex: string, slot: number)
   const keyBytes = hexToBytes(sessionKeyHex);
   const cryptoKey = await crypto.subtle.importKey(
     'raw',
-    keyBytes,
+    keyBytes as unknown as BufferSource,
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
@@ -126,8 +126,7 @@ export async function verifyHashChain(
       };
     }
 
-    const payload = `${b.previousHash}|${b.recordId}|${b.rollNumber}|${b.rollNumber}|${b.slot}|${b.status}|none|${b.timestamp}`;
-    // Recompute block currentHash check
+    // Verify link continuity
     prevHash = b.currentHash;
   }
 

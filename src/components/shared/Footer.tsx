@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ShieldCheck, Github, ExternalLink, Heart, Sparkles } from 'lucide-react';
+import { ShieldCheck, ExternalLink, Heart, Sparkles } from 'lucide-react';
 
 export function Footer() {
   return (

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ShieldCheck, Play, ArrowRight, Sparkles, CheckCircle2, Lock, Radio } from 'lucide-react';
+import { ArrowRight, Radio } from 'lucide-react';
 
 interface StudentNode {
   x: number;
@@ -80,11 +80,7 @@ export function HeroConstellation() {
     }
 
     // Canvas render loop
-    let lastTime = performance.now();
     const render = (time: number) => {
-      const dt = (time - lastTime) / 1000;
-      lastTime = time;
-
       ctx.clearRect(0, 0, width, height);
 
       const cx = width / 2;
@@ -132,8 +128,6 @@ export function HeroConstellation() {
         // Keep within bounds
         if (n.x < 20 || n.x > width - 20) n.vx *= -1;
         if (n.y < 20 || n.y > height - 20) n.vy *= -1;
-
-        const distToCenter = Math.hypot(n.x - cx, n.y - cy);
 
         // Draw connecting cryptographical verification beam if claimed
         if (n.claimed) {

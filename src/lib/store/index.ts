@@ -10,6 +10,7 @@ import {
   HashChainBlock,
   ParentMonthlySummary,
   SpotCheckChallenge,
+  RecordStatus,
 } from '@/lib/types';
 import { MOCK_PARENT_SUMMARIES, MOCK_STUDENTS } from '@/lib/mock';
 import { buildHashChain, generateSessionKey, sampleSpotChecksFromRoot } from '@/lib/crypto';
@@ -272,12 +273,12 @@ export const useUpasthitiStore = create<UpasthitiState>((set, get) => ({
 
     const challenge = get().activeSpotChecks.find((c) => c.id === challengeId);
     if (challenge) {
-      const updatedRecords = get().records.map((r) =>
+      const updatedRecords: AttendanceRecord[] = get().records.map((r) =>
         r.id === challenge.recordId
           ? {
               ...r,
               spotCheckOutcome: result,
-              status: result === 'passed' ? 'present' : ('flagged' as const),
+              status: (result === 'passed' ? 'present' : 'flagged') as RecordStatus,
               confidenceScore: result === 'passed' ? 100 : 25,
             }
           : r
