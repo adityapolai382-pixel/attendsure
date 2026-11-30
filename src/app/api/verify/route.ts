@@ -1,32 +1,8 @@
-import { NextResponse } from 'next/server';
-import { HashChainBlock, VerifySessionResponse } from '@/lib/types';
-import { verifyHashChain } from '@/lib/crypto';
+import { readJson, route, z } from '@/lib/server/http';
+import { verifyExport, type SessionExport } from '@/lib/protocol';
 
-export async function POST(request: Request) {
-  try {
-    const { blocks, claimedRoot }: { blocks: HashChainBlock[]; claimedRoot: string } =
-      await request.json();
-
-    const t0 = performance.now();
-    const result = await verifyHashChain(blocks, claimedRoot);
-    const duration = performance.now() - t0;
-
-    const response: VerifySessionResponse = {
-      sessionId: blocks[0]?.recordId ? 'ses-verified' : 'empty',
-      isValid: result.isValid,
-      totalRecords: blocks.length,
-      recomputedRootHash: result.recomputedHash || claimedRoot,
-      claimedRootHash: claimedRoot,
-      brokenBlockIndex: result.brokenIndex,
-      errorMessage: result.isValid ? undefined : `Hash link mismatch at block #${result.brokenIndex}`,
-      verificationDurationMs: Math.round(duration * 100) / 100,
-    };
-
-    return NextResponse.json(response);
-  } catch {
-    return NextResponse.json(
-      { isValid: false, errorMessage: 'Verification failed' },
-      { status: 500 }
-    );
-  }
-}
+/** Public: anyone holding an exported log can check it. Same code as the in-browser verifier. */
+export const POST = route(async (req) => {
+  const body = await readJson(req, z.object({ format: z.literal('upasthiti-session-log/v1') }).loose());
+  return verifyExport(body as unknown as SessionExport);
+});

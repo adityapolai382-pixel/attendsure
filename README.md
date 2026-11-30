@@ -1,187 +1,182 @@
-# Upasthiti (उपस्थिति) — Proof-of-Presence Platform for India
+# Upasthiti
 
-> *"Attendance systems trust one signal. Upasthiti trusts none fully: layered proximity crypto, random human-or-face spot-checks, and tamper-evident offline records. Proxying becomes a losing bet, without a central face database."*
+**Attendance that can't be proxied or quietly edited.** Students check in by scanning a code that changes every ten seconds. Each check-in is signed by a key that lives only on the student's phone, every class is sealed into a hash-chained record when it ends, and a few names are drawn at random for a quick roll call. It works without internet, and it never stores anyone's face.
 
-[![Next.js](https://img.shields.io/badge/Next.js-14.2-black?logo=next.js)](https://nextjs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-blue?logo=typescript)](https://www.typescriptlang.org)
-[![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-Neo--Brutalist-38B2AC?logo=tailwind-css)](https://tailwindcss.com)
-[![Web Crypto](https://img.shields.io/badge/Web_Crypto-HMAC--SHA256-green)](#cryptographic-architecture)
-[![DPDP Act 2023](https://img.shields.io/badge/DPDP_Act_2023-Aligned-orange)](#privacy--ethics)
-[![Licence](https://img.shields.io/badge/Licence-MIT-yellow.svg)](LICENSE)
+*Upasthiti* (उपस्थिति) means "presence" in Hindi and Odia. This repository started life as **AttendSure**.
 
----
+<p>
+  <img src="docs/assets/teacher-live.jpg" alt="Teacher's screen during check-in: a rotating QR code on the left, the live list of students who have checked in on the right" width="62%">
+  <img src="docs/assets/student-phone.jpg" alt="Student's phone: attendance per class with how many more classes they can miss and stay above 75%" width="30%">
+</p>
 
-## 📌 Executive Summary
+## Why this exists
 
-Almost every attendance product on GitHub relies on **a single signal** (a facial snapshot, a static QR code, a Bluetooth beacon, or GPS geofencing). In the Indian institutional context, every single signal has a cheap, well-known way to cheat: a forwarded WhatsApp screenshot, a friend calling roll, a mock-location fake-GPS app, or a corrupt clerk inflating Excel sheets for welfare funds.
+Most attendance apps trust one signal: a face, a static QR code, a roll number, a GPS fence. Each has a cheap way around it, and in Indian classrooms people use all of them, because exam eligibility (the 75% rule), mid-day meals and salaries depend on the number. A photo of the QR goes round WhatsApp; a friend types your roll number; a clerk rounds a register up to 40.
 
-**Upasthiti introduces a multi-layer defence-in-depth architecture**:
-1. **Rotating Cryptographic Proximity Token:** Derived every 5–10 seconds using `HMAC-SHA256(sessionKey, slot)`. Broadcast over BLE and projected as a rotating QR code.
-2. **Hardware Device Binding:** Claims signed by a private key locked inside the student's device enclave (Android Keystore / WebAuthn passkey).
-3. **Random Unpredictable Spot-Checks:** Derived mathematically from the sealed session root (the Indian Railways TTE model: checking 10% catches repeat proxies with $> 88\%$ probability).
-4. **Tamper-Evident Hash-Chained Logs:** $h_i = \text{SHA256}(h_{i-1} \parallel \text{record}_i)$ sealed on the teacher's phone in local RAM and IndexedDB.
-5. **Counting, Not Identifying Minors:** School Mode uses wide-angle class photos to count heads anonymously without storing facial biometrics, complying with the **DPDP Act 2023**.
-6. **Direct Beneficiary Citizen Audit:** Monthly summaries sent directly to parents, bypassing school middlemen. Disputes route to district auditors.
+Upasthiti doesn't try to make cheating impossible. It makes it a bad bet:
 
----
+| Layer | What it stops |
+|---|---|
+| **A code that rotates every 10 s** (HMAC of the time slot) | Photos and links forwarded to someone at home |
+| **A signing key per phone** (ECDSA P-256, non-extractable) | A friend checking in for you from *their* phone |
+| **Random roll call after class**, drawn by a commit-and-reveal the teacher can't steer | Handing your phone to a friend in class |
+| **An append-only, hash-chained register** that the database itself refuses to edit | Anyone, including admins, rewriting the record later |
+| **Parents confirm each month by SMS**, disputes go to the district, not the school | A school inflating counts for mid-day meal funds |
+| **Statistical tests** on reported counts | Numbers that were typed in, not counted |
 
-## ⚡ Mathematical Deterrence: The TTE Model
+## Try it
 
-If a fraction $p$ of attendance claims is spot-checked at random, the probability of catching a student who attempts to proxy $n$ times is:
+Requires Node 20 or newer. No database to install: development runs real PostgreSQL compiled to WebAssembly ([PGlite](https://pglite.dev)), seeded with a fictional college and primary school.
 
-$$P(\text{detection}) = 1 - (1 - p)^n$$
+```bash
+npm install
+npm run dev
+```
 
-| Spot-Check Rate ($p$) | 5 Proxy Attempts | 10 Proxy Attempts | 20 Proxy Attempts |
+Open http://localhost:3000 and choose **Try the demo**. Demo mode shows the sign-in code on screen instead of emailing it.
+
+| Account | What to try |
+|---|---|
+| Dr. Debabrata Jena, teacher | Start CSE-401, put the code on the projector, add simulated classmates, close and seal, run the roll call |
+| Rohan Mishra, student | Set up your phone, then scan the teacher's code (use your real phone, or a private window and "paste a check-in link") |
+| Minati Behera, primary-school teacher | Take a register: tap absentees, enter the headcount, see the reconciliation |
+| Prof. Sasmita Rath, head of department | Decide appeals and phone changes, see who is below 75% |
+| Sujata Nayak, district auditor | Parent complaints, statistical warnings, surprise inspections |
+| A parent's SMS link | Confirm or dispute a month, in English, Hindi or Odia |
+
+To see a forwarded code fail, use **Copy this code as a link** on the teacher's screen and open it as the student 30 seconds later.
+
+## How it works
+
+```
+Teacher's screen                         Student's phone                        Server
+──────────────────                       ───────────────                        ──────
+gets K_s for this class only
+every 10 s shows
+  QR = /c/{session}?s={slot}&t={HMAC(K_s, slot)}
+                         ── scan ──▶     signs {session, student, device,
+                                          slot, token, nonce} with its
+                                          non-extractable key
+                                                       ── claim ──▶            checks token for that slot,
+                                                                               the signature, enrolment, one
+                                                                               claim per student and per phone,
+                                                                               then appends it to the chain
+close check-in                                                                 seal: root = last hash,
+                                                                               reveal salt, draw ~10% for roll
+                                                                               call, sign the seal
+call the drawn names, tap Here / Not here                                      append each result to the chain
+```
+
+The full message formats, constants and verification rules are in **[docs/protocol.md](docs/protocol.md)**.
+
+### Why random roll calls are enough
+
+If a fraction *p* of each class is called and you proxy *n* times, you're caught at least once with probability 1 − (1 − *p*)<sup>*n*</sup>. The simulator (`npm run sim`) checks that against the server's real sampling rule:
+
+<img src="docs/assets/catch-rate.svg" alt="Chance a proxy is caught at least once rises with the number of proxied classes: at 10% checked, about 62% after 10 and 86% after 20" width="720">
+
+| Names called per class | 5 proxies | 10 proxies | 20 proxies |
 |---|---|---|---|
-| **5%** | 23% | 40% | 64% |
-| **10% (Default)** | **41%** | **65%** | **88%** |
-| **20%** | 67% | 89% | 99% |
+| 5% (3 of 54) | 25% | 43% | 68% |
+| **10% (5 of 54)** | **39%** | **62%** | **86%** |
+| 20% (11 of 54) | 68% | 90% | 99% |
 
-A 10% check rate requires only 30 seconds of teacher time in a class of 60, yet renders semester-long proxying a mathematically losing proposition.
+Over a 40-class term, a student who skips half their classes and has a friend check in each time is caught in **85%** of simulated terms, on average by the 14th class. The same student is never caught by a static QR code or a roll-number form.
 
----
+The simulator also surfaced a trade-off: the roll call is capped at 8 names so it stays under a minute, which pulls the effective rate in a 120-seat hall down to 7% (79% caught within 20 proxies). That's a deliberate choice; see [decision 7](docs/decisions.md#7-roll-call-size-10-at-least-1-at-most-8).
 
-## 📱 Three Operational Modes
+### Offline
+
+The teacher's screen derives the code locally, so it keeps rotating with no signal. A student phone that's offline signs the check-in anyway and keeps it in IndexedDB; a service worker serves a tiny static page for check-in links even when nothing else loads. Queued check-ins sync when the phone is back online. An offline check-in can't prove it was fresh, so the protocol compensates: **every offline check-in is automatically added to the roll call.**
+
+### Primary schools
+
+Children don't have phones, so the teacher counts heads (typed, or by tapping heads on a photo that never leaves the device) and taps the few who are absent. If the register and the headcount differ by more than 2, the teacher must recount or explain. The mid-day meal count comes from the same sealed record. Children are counted, never identified.
+
+## Security, briefly
+
+- **Records can't be edited, even by someone with database access.** A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` on `attendance_events` and refuses rows that don't link to their parent. Every change is a new event with a name and a reason.
+- **Anyone can check a record without trusting the server.** Download a sealed class as JSON and open `/verify`; it recomputes every hash, the seal signature and the roll-call draw in the browser.
+- **Secrets are never stored in a usable form.** Session cookies, OTPs and guardian links are stored only as hashes. Guardian phone numbers and server keys are encrypted with AES-256-GCM, bound to their row.
+- **Each role sees only what it needs.** Teachers act only on their own classes. Appeals are decided by the head of department, not the teacher who took the attendance. Parent complaints go only to the district auditor.
+- **Requests are checked at the edge.** A per-request CSP nonce, Origin checks on every state-changing call, `SameSite` + `__Host-` cookies, database-backed rate limits, and a Permissions-Policy that turns geolocation off.
+
+Details: [docs/security.md](docs/security.md) · threats and their limits: [docs/threat-model.md](docs/threat-model.md)
+
+<img src="docs/assets/verify-tamper.jpg" alt="The verifier flags record #23 after one entry was edited to mark an absent student present" width="62%"> <img src="docs/assets/guardian-hi.jpg" alt="A parent's monthly summary in Hindi with Yes and No buttons" width="24%">
+
+## Stack
+
+| | |
+|---|---|
+| App | Next.js 14 (App Router), React 18, TypeScript strict, Tailwind CSS |
+| Data | PostgreSQL via Drizzle ORM; PGlite for development and tests |
+| Crypto | Web Crypto API only: HMAC-SHA256, ECDSA P-256, SHA-256, AES-256-GCM, HKDF. The same protocol code runs in the browser and on the server |
+| Offline | IndexedDB (Dexie), a hand-written service worker |
+| Validation | Zod at every API boundary |
+| Tests | Vitest: protocol, statistics, the claim/seal flow against a real database, and a full verification of every seeded class |
+
+The whole client bundle avoids heavy dependencies: no chart library, no animation library, and the QR decoder is loaded only on browsers without a built-in `BarcodeDetector`.
+
+## Project layout
 
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        UPASTHITI UNIFIED CORE                          │
-├────────────────────┬────────────────────┬──────────────────────────────┤
-│    COLLEGE MODE    │    SCHOOL MODE     │          STAFF MODE          │
-├────────────────────┼────────────────────┼──────────────────────────────┤
-│ Higher Education   │ Primary & Minors   │ Teachers, ASHA, Anganwadi    │
-│ Both have phones   │ Teacher phone only │ Personal smartphone          │
-│ Rotating QR + BLE  │ Photo Headcount    │ Proximity to Hub + Liveness  │
-│ Hardware Passkeys  │ Zero Face Database │ Student/Parent Feedback      │
-│ 75% Rule Buffer    │ Mid-Day Meal Sync  │ Prevents "Proxy Teachers"    │
-└────────────────────┴────────────────────┴──────────────────────────────┘
+src/
+  lib/protocol/        tokens, claims, hash chain, sampling, seal + verifier (isomorphic)
+  lib/stats/           chi-square and variance tamper tests
+  lib/server/          db, auth, rate limits, encryption at rest, keys
+    services/          sessions (open/claim/seal/spot-check/register), devices, appeals,
+                       guardian audit, anomalies, dashboard queries, demo seed
+  lib/client/          device key + offline queue (IndexedDB), API client
+  app/                 pages (/, /signin, /app/*, /c/[id], /g/[token], /verify) and /api routes
+  components/          UI primitives and the session screens
+drizzle/               SQL migrations, including the append-only triggers
+public/                service worker and the offline check-in page
+sim/                   spot-check simulator
+tests/                 Vitest suites
+docs/                  protocol, threat model, security, decisions, PRD, original design brief
 ```
 
----
+Architecture, data model and request flows: **[ARCHITECTURE.md](ARCHITECTURE.md)**
 
-## 🛠️ Tech Stack & Architecture
+## Scripts
 
-- **Framework:** Next.js 14 (App Router), React 18, TypeScript (Strict Mode).
-- **Styling:** Tailwind CSS with custom **Neo-Brutalist** tactile tokens (2.5px solid borders, offset box-shadows, physical stamps, and Odishan Pattachitra geometric motifs).
-- **Cryptography:** Native browser **Web Crypto API** (`crypto.subtle` for HMAC-SHA256, SHA-256 hash chains, and ECDSA validation). Zero external crypto bloat.
-- **Offline Persistence:** **Dexie (IndexedDB)** for local offline queues and tamper-proof storage in classrooms with zero cellular connectivity.
-- **Visuals & Charts:** Lightweight hardware canvas constellation (60 student nodes), **Recharts** for deterrence and anomaly curves, **QRCode** for real-time 5s token projection.
-- **Multilingual Support:** English (EN), Hindi (हिंदी), and Odia (ଓଡ଼ିଆ).
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- **Node.js LTS** (version 20, 22, or 24 recommended). Check via:
-  ```powershell
-  node -v
-  npm -v
-  ```
-
-### Installation & Development
-1. Clone the repository and enter directory:
-   ```powershell
-   git clone https://github.com/adityapolaimusic/attendsure.git
-   cd attendsure
-   ```
-2. Install dependencies:
-   ```powershell
-   npm install
-   ```
-3. Start the local development server:
-   ```powershell
-   npm run dev
-   ```
-4. Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-### Production Build & Type Verification
-```powershell
+```bash
+npm run dev          # local app with PGlite and demo data
+npm test             # 42 tests, ~20 s
+npm run typecheck
 npm run lint
-npm run build
-npm start
+npm run sim          # regenerate the catch-rate table and chart
+npm run db:generate  # new migration after a schema change
+npm run db:reset     # delete the local database (re-seeds on next start)
+npm run keygen       # a fresh UPASTHITI_MASTER_KEY
 ```
 
----
+## Deploying
 
-## 📂 Project Structure
+Set `DATABASE_URL` to any PostgreSQL 14+ database (Neon, Supabase, RDS), `UPASTHITI_MASTER_KEY` (from `npm run keygen`) and `CRON_SECRET`. Migrations run on start; `vercel.json` schedules the nightly job. See [.env.example](.env.example). Sign-in codes and guardian SMS need an email and SMS provider; until one is configured, messages go to the `outbox` table.
 
-```
-upasthiti/
-├── docs/
-│   └── UPASTHITI_ARCHITECTURE.md   # Baseline source design & protocol spec
-├── src/
-│   ├── app/
-│   │   ├── page.tsx                # Marketing & educational landing site
-│   │   ├── layout.tsx              # Root HTML shell & font providers
-│   │   ├── globals.css             # Neo-brutalist styling & Pattachitra motifs
-│   │   ├── demo/
-│   │   │   ├── layout.tsx          # Multi-role demo shell with offline banner
-│   │   │   ├── teacher/page.tsx    # Teacher hub (rotating QR, live check-in, seal)
-│   │   │   ├── student/page.tsx    # Student portal (75% ring, passkey mock, spot-check)
-│   │   │   ├── school/page.tsx     # School mode (headcount detection, meal sync)
-│   │   │   ├── admin/page.tsx      # Principal dashboard & statistical forensics
-│   │   │   ├── auditor/page.tsx    # Auditor verifier & interactive tamper demo
-│   │   │   └── parent/page.tsx     # Parent citizen audit (EN / HI / OD)
-│   │   └── api/                    # Typed mock route handlers (API contracts)
-│   ├── components/
-│   │   ├── shared/                 # Header, Footer, OfflineBanner
-│   │   ├── marketing/              # Constellation, Middlemen, Steps, Calculator, ThreatModel
-│   │   └── demo/                   # RotatingQRCode, LiveCounter, HeadcountBox
-│   └── lib/
-│       ├── types/                  # Universal TypeScript contracts
-│       ├── crypto/                 # Web Crypto HMAC-SHA256, Hash Chain, Verifier
-│       ├── store/                  # Zustand interactive state store
-│       ├── mock/                   # Diverse fictional Indian student cohort
-│       └── i18n/                   # English, Hindi, and Odia translations
-├── ARCHITECTURE.md                 # Complete system architecture specification
-├── PRD.md                          # Product requirements document
-└── README.md                       # Repository overview & deployment manual
-```
+## How this project grew
 
----
+1. **AttendSure.** The first version was a Django app that marked attendance with face recognition. Rebuilding it made the real problem clear: it trusted a single signal, and it needed every student's face stored on a server.
+2. **The redesign on paper.** Before writing code again I wrote the threat model: who actually cheats (students, proxy rackets, absentee teachers, data-entry middlemen), and what each would do against each kind of system. I studied an open BLE attendance project and listed ten concrete gaps in it. That brief is kept as it was in [docs/UPASTHITI_ARCHITECTURE.md](docs/UPASTHITI_ARCHITECTURE.md).
+3. **A front-end prototype** of every role, with the crypto running in the browser.
+4. **This version.** A real backend: event-sourced, append-only storage; device enrolment and approval; server-verified claims; commit-and-reveal roll calls; an offline path that doesn't become a loophole; guardian audits; tamper statistics; a simulator; and tests for each rule. Along the way I found and fixed a bug in the prototype's own verifier, which checked that the links between records were intact but never recomputed a record's hash, so a quietly edited status went unnoticed.
 
-## 🛡️ Threat Model: Attacks & Defences
+Each significant choice, and what I rejected, is in **[docs/decisions.md](docs/decisions.md)**.
 
-| Attack | Upasthiti Defence | Remaining Practical Limit |
-|---|---|---|
-| **Typing friend's roll number** | Claims must be signed by registered hardware device key. | Transferring physical phone requires admin reset. |
-| **WhatsApp screenshot of QR** | Token rotates every 5s; 10% random spot-checks. | Remote proxy caught in spot-check ($88\%$ across 20 classes). |
-| **Fake GPS spoofer app** | GPS is untrusted; Bluetooth proximity is the primary signal. | GPS spoofers have zero impact. |
-| **Power cut on classroom hub** | Logs persist in IndexedDB with cryptographic hash chains. | Zero data loss upon restart. |
-| **Data-entry middleman inflation** | Signed at capture; no "edit count" button; parent citizen audit. | Dispute routes directly to independent auditor. |
-| **Altering database record** | Hash chain verification fails at that exact corrupted block. | Instantly flagged in browser verifier. |
+## Known limits
 
----
+- **Relays.** A group with real-time relay hardware, or a friend in the room forwarding the live code within seconds, can still get a check-in through. The roll call makes that a gamble, not a free pass.
+- **Web, not Bluetooth.** Browsers can't broadcast Bluetooth, so proximity here means "saw the screen in the last ~20 seconds". A Capacitor shell with a native BLE beacon is the next step.
+- **Device keys are browser-bound, not hardware-bound.** Clearing site data removes the key (the student then requests a phone change). Hardware-backed keys need the native shell.
+- **Providers.** Sign-in codes and guardian SMS need an email and SMS provider; until one is configured, messages are only written to the database.
+- **No field data yet.** Every number above comes from the simulator. A pilot with consenting volunteers is the next milestone, and the demo's people and institutions are fictional.
 
-## 🗺️ Roadmap
+## Credits
 
-- [x] **Milestone 1:** Web-first Next.js App Router client with Neo-Brutalist design language.
-- [x] **Milestone 2:** Native browser Web Crypto engine (HMAC-SHA256, SHA-256 hash chains, verifier).
-- [x] **Milestone 3:** Interactive multi-role demo (Teacher, Student, School, Principal, Auditor, Parent).
-- [x] **Milestone 4:** Full architectural documentation (`ARCHITECTURE.md`, `PRD.md`, `README.md`).
-- [ ] **Milestone 5:** PostgreSQL + Drizzle ORM backend and SimpleWebAuthn FIDO2 server registration.
-- [ ] **Milestone 6:** Twilio / Gupshup SMS and WhatsApp API integration for rural parent citizen audits.
-- [ ] **Milestone 7:** Capacitor native Android shell with background BLE advertising plugin.
-- [ ] **Milestone 8:** Field pilot deployment in rural schools and state universities in Odisha.
+The BLE reference studied in the redesign is [prettyirrelevant/final-year-project](https://github.com/prettyirrelevant/final-year-project). Its code has no licence, so none was copied; its gaps are listed in the design brief.
 
----
+## Licence
 
-## ⚖️ Honest Limitations
-
-1. **Hardware Relays:** A sophisticated group with custom real-time Bluetooth relay hardware can technically tunnel BLE packets. Random spot-checks make this an expensive gamble.
-2. **iOS Background Restrictions:** Apple iOS severely restricts background Bluetooth peripheral advertising. Therefore, **classroom teacher hubs are Android-first** (students can be on either Android or iOS).
-3. **Fictional Benchmark Data:** All names, institutions, roll numbers, and audit cases in this repository are completely fictional. Statistical claims without direct primary citations are explicitly tagged `[source needed]`.
-
----
-
-## 🎖️ Attribution & Credits
-
-- **Reference Architecture Inspiration:** Studied [prettyirrelevant/final-year-project](https://github.com/prettyirrelevant/final-year-project) ("Students' Attendance System using Bluetooth Low Energy") to identify baseline BLE challenges. Upasthiti fixes its unsigned roll claims, trusted timestamps, volatile RAM-only logs, and lack of privacy controls. No code was copied.
-- **Design Inspiration:** Visual aesthetic, color harmony, and impact storytelling inspired by **SOA Jaago** (Aditya Polai's flagship project).
-
----
-
-## 📄 Licence
-
-Distributed under the **MIT Licence**. See `LICENSE` for more information.
+MIT. See [LICENSE](LICENSE).
